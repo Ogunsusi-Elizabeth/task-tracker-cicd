@@ -1,0 +1,11 @@
+services:
+  task-tracker:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - task-data:/data
+    restart: unless-stopped
+
+volumes:
+  task-data:
