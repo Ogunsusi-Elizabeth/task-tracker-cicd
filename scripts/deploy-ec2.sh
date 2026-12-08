@@ -26,6 +26,9 @@ if ! docker pull "$IMAGE"; then
 fi
 
 PREVIOUS_IMAGE="$(docker inspect --format='{{.Config.Image}}' "$CONTAINER" 2>/dev/null || true)"
+STATE_DIR="/var/lib/task-tracker"
+PREVIOUS_IMAGE_FILE="$STATE_DIR/previous-image"
+
 docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 
 start_container() {
@@ -37,7 +40,13 @@ start_container() {
     "$1"
 }
 
-start_container "$IMAGE"
+if ! start_container "$IMAGE"; then
+  echo "Could not start the new image. Restoring the previous image." >&2
+  if [ -n "$PREVIOUS_IMAGE" ]; then
+    start_container "$PREVIOUS_IMAGE" || true
+  fi
+  exit 1
+fi
 
 healthy=false
 for attempt in $(seq 1 24); do
@@ -50,6 +59,11 @@ for attempt in $(seq 1 24); do
 done
 
 if [ "$healthy" = true ]; then
+  if [ -n "$PREVIOUS_IMAGE" ]; then
+    install -d -m 0755 "$STATE_DIR"
+    printf '%s\n' "$PREVIOUS_IMAGE" > "$PREVIOUS_IMAGE_FILE.tmp"
+    mv "$PREVIOUS_IMAGE_FILE.tmp" "$PREVIOUS_IMAGE_FILE"
+  fi
   echo "Deployment healthy: $IMAGE"
   exit 0
 fi
