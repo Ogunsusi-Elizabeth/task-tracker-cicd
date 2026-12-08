@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+IMAGE="__IMAGE__"
+CONTAINER="task-tracker"
+VOLUME="task-tracker-data"
+
+if ! docker pull "$IMAGE"; then
+  echo "Could not pull the new image: $IMAGE" >&2
+  exit 1
+fi
+
+PREVIOUS_IMAGE="$(docker inspect --format='{{.Config.Image}}' "$CONTAINER" 2>/dev/null || true)"
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+
+start_container() {
+  docker run -d \
+    --name "$CONTAINER" \
+    --restart unless-stopped \
+    -p 8000:8000 \
+    -v "$VOLUME:/data" \
+    "$1"
+}
+
+start_container "$IMAGE"
+
+healthy=false
+for attempt in $(seq 1 24); do
+  if [ "$(docker inspect --format='{{.State.Health.Status}}' "$CONTAINER" 2>/dev/null || true)" = "healthy" ] \
+    && curl --fail --silent http://127.0.0.1:8000/healthz >/dev/null; then
+    healthy=true
+    break
+  fi
+  sleep 5
+done
+
+if [ "$healthy" = true ]; then
+  echo "Deployment healthy: $IMAGE"
+  exit 0
+fi
+
+echo "New image failed its health check. Rolling back." >&2
+docker logs --tail 50 "$CONTAINER" >&2 || true
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+
+if [ -n "$PREVIOUS_IMAGE" ]; then
+  start_container "$PREVIOUS_IMAGE"
+  echo "Restarted previous image: $PREVIOUS_IMAGE" >&2
+else
+  echo "No previous container image was available to restore." >&2
+fi
+exit 1
