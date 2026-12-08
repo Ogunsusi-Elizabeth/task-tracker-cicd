@@ -2,8 +2,23 @@
 set -Eeuo pipefail
 
 IMAGE="__IMAGE__"
+AWS_REGION="__AWS_REGION__"
 CONTAINER="task-tracker"
 VOLUME="task-tracker-data"
+
+if ! command -v aws >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update
+    apt-get install -y awscli
+  else
+    echo "AWS CLI is missing and this server cannot install it with apt-get." >&2
+    exit 1
+  fi
+fi
+
+REGISTRY="${IMAGE%%/*}"
+aws ecr get-login-password --region "$AWS_REGION" \
+  | docker login --username AWS --password-stdin "$REGISTRY"
 
 if ! docker pull "$IMAGE"; then
   echo "Could not pull the new image: $IMAGE" >&2

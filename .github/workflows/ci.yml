@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+      id-token: write
     outputs:
       image: ${{ steps.image.outputs.image }}
       digest: ${{ steps.build.outputs.digest }}
@@ -46,16 +46,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      - name: Configure short-lived AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
       - name: Set image name
         id: image
-        run: echo "image=ghcr.io/ogunsusi-elizabeth/task-tracker-cicd" >> "$GITHUB_OUTPUT"
+        run: echo "image=922839637125.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/task-tracker-cicd" >> "$GITHUB_OUTPUT"
 
-      - name: Sign in to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Sign in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
 
       - name: Build and publish image
         id: build
@@ -64,8 +66,8 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/ogunsusi-elizabeth/task-tracker-cicd:${{ github.sha }}
-            ghcr.io/ogunsusi-elizabeth/task-tracker-cicd:latest
+            922839637125.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/task-tracker-cicd:${{ github.sha }}
+            922839637125.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/task-tracker-cicd:latest
 
   deploy:
     name: Deploy to EC2 using Systems Manager
@@ -87,16 +89,17 @@ jobs:
 
       - name: Prepare deployment command
         env:
-          IMAGE: ghcr.io/ogunsusi-elizabeth/task-tracker-cicd:${{ github.sha }}
+          IMAGE: 922839637125.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/task-tracker-cicd:${{ github.sha }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           python - <<'PY'
           import json
           import os
           from pathlib import Path
 
-          script = Path("scripts/deploy-ec2.sh").read_text().replace(
-              "__IMAGE__", os.environ["IMAGE"]
-          )
+          script = Path("scripts/deploy-ec2.sh").read_text()
+          script = script.replace("__IMAGE__", os.environ["IMAGE"])
+          script = script.replace("__AWS_REGION__", os.environ["AWS_REGION"])
           Path("ssm-parameters.json").write_text(
               json.dumps({"commands": [script]}), encoding="utf-8"
           )
